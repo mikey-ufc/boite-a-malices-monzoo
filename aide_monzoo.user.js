@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name			Boite à malices pour monzoo
 // @namespace		https://github.com/mikey-ufc/boite-a-malices-monzoo
-// @version			3.21.1
+// @version			3.22.0
 // @author			Mikey_UFC
 // @description		Script apportant quelques corrections et ajouts pour un plus grand confort de jeu (version Tampermonkey)
 // @match			https://monzoo.net/*
@@ -119,7 +119,7 @@ function exporterDonnees() {
         [
             JSON.stringify({
                 __monzoo_export: 1,
-                version: "3.21.1",
+                version: "3.22.0",
                 donnees: donnees,
             }),
         ],
@@ -2301,6 +2301,16 @@ function afficherNotesVersion() {
     if (!$("#information").length) {
         GM_addStyle(".important{font-size:16px;font-weight:bold;color:#ff0000;}.strong{font-weight:bold;}");
         var notesParVersion = {
+                "3.22.0": [
+                    {
+                        class: "",
+                        txt: "Bourse : la liste se trie par plus fortes hausses, plus fortes baisses, prix actuel ou nom. Le pourcentage de variation est affiché à côté de la tendance",
+                    },
+                    {
+                        class: "",
+                        txt: "Bourse : filtres plus compacts, sous forme de boutons, avec le nombre d'animaux affichés. La recherche par nom ignore les accents, et vos choix sont retenus",
+                    },
+                ],
                 "3.21.1": [
                     {
                         class: "",
@@ -5176,7 +5186,7 @@ var pageCourante,
     elementsTemp,
     valeurTemp,
     urlBase = window.location.href.substring(0, window.location.href.lastIndexOf("/") + 1),
-    versionScript = "3.21.1",
+    versionScript = "3.22.0",
     dateJeu = GM_getValue("aujourd_hui", !1),
     heureJeu = GM_getValue("heure", !1),
     listeZoos = JSON.parse(GM_getValue("liste_zoos", "[]")),
@@ -5940,7 +5950,6 @@ if (
             especesParEnclos,
             especesVisiteParrainage,
             typesEnclosBourse,
-            nomsFiltresBourse,
             libellesFiltres,
             htmlTemp,
             stockLu,
@@ -6751,7 +6760,21 @@ if (
                     !/scanBourse/.test(window.location.href) &&
                     (compterAnimauxPossedes(),
                         GM_addStyle(
-                            ".ligne {cursor:pointer}.nom_animal {font-weight:bold;font-size:12px}.hausse {color:#41AF20}.baisse{color:#C70000}.stable{color:#969696}#div_masque {text-align:center;padding:5px}fieldset {padding:5px;width:100%}",
+                            ".ligne {cursor:pointer}.nom_animal {font-weight:bold;font-size:12px}.hausse {color:#41AF20}.baisse{color:#C70000}.stable{color:#969696}" +
+                            "#filtres_bourse {box-sizing:border-box;width:600px;max-width:100%;margin:10px auto;padding:8px 12px;text-align:left;font:12px var(--bam-police, Arial, sans-serif);color:var(--bam-contenu-texte, #634425);background:var(--bam-contenu-fond, #fff8ed);border:1px solid var(--bam-contenu-bordure, #e9ca94);border-radius:var(--bam-arrondi, 8px)}" +
+                            ".groupe_bourse {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:5px 0}" +
+                            ".titre_groupe_bourse {width:55px;font-weight:bold}" +
+                            ".choix_bourse {display:flex;flex-wrap:wrap;gap:4px}" +
+                            ".choix_bourse label {position:relative;margin:0}" +
+                            ".choix_bourse input {position:absolute;opacity:0;width:1px;height:1px;margin:0}" +
+                            ".choix_bourse span {display:inline-block;padding:3px 10px;cursor:pointer;border:1px solid var(--bam-defaut-bordure, #c5a97c);border-radius:999px;background:var(--bam-defaut-fond, #f7e3c0);color:var(--bam-defaut-texte, #634425);transition:background var(--bam-transition, .15s), color var(--bam-transition, .15s)}" +
+                            ".choix_bourse label:hover span {background:var(--bam-survol-fond, #fff8ed);border-color:var(--bam-survol-bordure, #b86242);color:var(--bam-survol-texte, #b86242)}" +
+                            ".choix_bourse input:checked + span {background:var(--bam-actif-fond, #b86242);border-color:var(--bam-actif-bordure, #9a4f33);color:var(--bam-actif-texte, #fff8ed)}" +
+                            ".choix_bourse input:focus-visible + span {box-shadow:var(--bam-focus, 0 0 0 3px rgba(184, 98, 66, .4))}" +
+                            "#recherche_nom {flex:1;min-width:150px;padding:4px 10px;font:inherit;color:inherit;background:#fff;border:1px solid var(--bam-defaut-bordure, #c5a97c);border-radius:999px}" +
+                            "#recherche_nom:focus {outline:none;border-color:var(--bam-survol-bordure, #b86242);box-shadow:var(--bam-focus, 0 0 0 3px rgba(184, 98, 66, .4))}" +
+                            "#nb_animaux_bourse {text-align:right;opacity:.75}" +
+                            ".variation_bourse {margin-left:4px;font-weight:bold}",
                         )),
                         typesEnclosBourse = [
                             "bonus",
@@ -6865,71 +6888,142 @@ if (
                 )
                     window.close();
                 else {
-                    function filtrerBourse() {
-                        var nomAnimal,
-                            lignesTable,
-                            cellulesLigne,
-                            afficherLigne,
-                            filtrePossession = $('[name="possession"]:checked').val(),
-                            filtreVariation = $('[name="variation"]:checked').val(),
-                            filtreNom = new RegExp($("#recherche_nom").val(), "i"),
-                            tablesPage = $("table");
-                        for (
-                            objetTemp = 0, indexBoucle2 = 4, limiteBoucle2 = tablesPage.length;
-                            indexBoucle2 < limiteBoucle2 && !((indexBoucle2 += objetTemp) >= tablesPage.length);
-                            indexBoucle2++
-                        )
-                            for (
-                                lignesTable = parBalise("tr", tablesPage[indexBoucle2]),
-                                    indexBoucle = 0,
-                                    limiteBoucle = lignesTable.length;
-                                indexBoucle < limiteBoucle &&
-                                ((objetTemp = indexBoucle),
-                                    (cellulesLigne = parBalise("td", lignesTable[2 * indexBoucle])),
-                                lignesTable[2 * indexBoucle] && 239 == cellulesLigne[0].width);
-                                indexBoucle++
-                            ) {
-                                switch (
-                                    ((lignesTable[2 * indexBoucle].style.display = "none"),
-                                        (nomAnimal = $.trim(cellulesLigne[2].textContent).toLowerCase()),
-                                        (cellulesLigne = cellulesLigne[5].innerHTML),
-                                        (afficherLigne =
-                                            (/mq/.test(lignesTable[2 * indexBoucle].className) && "manquant" == filtrePossession) ||
-                                            (!/mq/.test(lignesTable[2 * indexBoucle].className) && "possede" == filtrePossession) ||
-                                            "tous" == filtrePossession),
-                                        filtreVariation)
-                                    ) {
-                                    case "tous":
-                                        afficherLigne && (lignesTable[2 * indexBoucle].style.display = "block");
-                                        break;
-                                    case "baisse":
-                                        /-/.test(cellulesLigne) && afficherLigne && (lignesTable[2 * indexBoucle].style.display = "block");
-                                        break;
-                                    case "hausse":
-                                        /\+/.test(cellulesLigne) && afficherLigne && (lignesTable[2 * indexBoucle].style.display = "block");
-                                        break;
-                                    case "stable":
-                                        !/\+|-/.test(cellulesLigne) &&
-                                        afficherLigne &&
-                                        (lignesTable[2 * indexBoucle].style.display = "block");
-                                }
-                                filtreNom.test(nomAnimal) || (lignesTable[2 * indexBoucle].style.display = "none");
-                            }
+                    // Filtres et tri des listes de la bourse (animaux, puis dinos à part)
+                    function sansAccents(texte) {
+                        return texte
+                            .normalize("NFD")
+                            .replace(/[̀-ͯ]/g, "")
+                            .replace(/['’]/g, " ")
+                            .toLowerCase();
                     }
-                    var divFiltres = $("<div>")
-                        .attr("id", "div_masque")
-                        .html(
-                            '<fieldset><legend>Possession</legend><input type="radio" name="possession" value="tous" checked>Tous les animaux&nbsp;&nbsp;<input type="radio" name="possession" value="manquant">Animaux manquants&nbsp;&nbsp;<input type="radio" name="possession" value="possede">Animaux possédés</fieldset><fieldset><legend>Variation de prix</legend><input type="radio" name="variation" value="tous" checked>Toutes les variations&nbsp;&nbsp;<input type="radio" name="variation" value="baisse">Prix à la baisse&nbsp;&nbsp;<input type="radio" name="variation" value="hausse">Prix à la hausse&nbsp;&nbsp;<input type="radio" name="variation" value="stable">Prix stable</fieldset><fieldset style="text-align:left"><legend>Filtrer sur le nom de l\'animal</legend><input type="text" id="recherche_nom" style="width:500px"><div style="clear:both"></div>',
+                    function creerChoixBourse(nom, titre, choix) {
+                        choix[filtresBourse[nom]] || (filtresBourse[nom] = Object.keys(choix)[0]);
+                        return (
+                            '<div class="groupe_bourse"><span class="titre_groupe_bourse">' +
+                            titre +
+                            '</span><div class="choix_bourse">' +
+                            $.map(choix, function (libelle, valeur) {
+                                return (
+                                    '<label><input type="radio" name="' +
+                                    nom +
+                                    '" value="' +
+                                    valeur +
+                                    '"' +
+                                    (valeur == filtresBourse[nom] ? " checked" : "") +
+                                    "><span>" +
+                                    libelle +
+                                    "</span></label>"
+                                );
+                            }).join("") +
+                            "</div></div>"
                         );
-                    for (indexBoucle2 of ($(".title_site2:eq(1)").before(divFiltres),
-                        $("#recherche_nom").on("keyup", filtrerBourse),
-                        (nomsFiltresBourse = ["possession", "variation"])))
-                        for (
-                            limiteBoucle2 = parNom(indexBoucle2), indexBoucle = 0, limiteBoucle = limiteBoucle2.length;
-                            indexBoucle < limiteBoucle;
-                            indexBoucle++
-                        )
-                            limiteBoucle2[indexBoucle].addEventListener("change", filtrerBourse, !1);
+                    }
+                    function filtrerBourse() {
+                        var recherche = sansAccents($.trim($("#recherche_nom").val())),
+                            nbAffiches = 0;
+                        $.each(["possession", "variation", "tri"], function (index, nom) {
+                            filtresBourse[nom] = $('[name="' + nom + '"]:checked').val();
+                        });
+                        GM_setValue("bourse_filtres", JSON.stringify(filtresBourse));
+                        corpsTablesBourse.each(function () {
+                            var numeroLigne = 0,
+                                lignesTriees = $(this)
+                                    .children("tr.ligne")
+                                    .get()
+                                    .sort(function (ligneA, ligneB) {
+                                        var animalA = $(ligneA).data("bourse"),
+                                            animalB = $(ligneB).data("bourse");
+                                        return comparateursBourse[filtresBourse.tri](animalA, animalB) || animalA.ordre - animalB.ordre;
+                                    });
+                            $(this).append(lignesTriees);
+                            $.each(lignesTriees, function () {
+                                var animal = $(this).data("bourse"),
+                                    afficher =
+                                        ("tous" == filtresBourse.possession || ("manquant" == filtresBourse.possession) == animal.manquant) &&
+                                        ("tous" == filtresBourse.variation || filtresBourse.variation == animal.sens) &&
+                                        -1 != animal.nom.indexOf(recherche);
+                                this.style.display = afficher ? "" : "none";
+                                // Une ligne affichée sur deux garde le fond coloré du jeu
+                                afficher &&
+                                (numeroLigne++ % 2 ? this.setAttribute("bgcolor", "#FCF0DB") : this.removeAttribute("bgcolor"),
+                                    nbAffiches++);
+                            });
+                        });
+                        $("#nb_animaux_bourse").text(
+                            nbAffiches + (nbAffiches > 1 ? " animaux affichés" : " animal affiché") + " sur " + lignesAnimauxBourse.length,
+                        );
+                    }
+                    var lignesAnimauxBourse = $("tr.ligne"),
+                        corpsTablesBourse = lignesAnimauxBourse.parent(),
+                        filtresBourse = $.extend(
+                            { possession: "tous", variation: "tous", tri: "jeu" },
+                            JSON.parse(GM_getValue("bourse_filtres", "{}") || "{}"),
+                        ),
+                        comparateursBourse = {
+                            jeu: function () {
+                                return 0;
+                            },
+                            hausse: function (animalA, animalB) {
+                                return animalB.variation - animalA.variation;
+                            },
+                            baisse: function (animalA, animalB) {
+                                return animalA.variation - animalB.variation;
+                            },
+                            prix: function (animalA, animalB) {
+                                return animalB.prix - animalA.prix;
+                            },
+                            nom: function (animalA, animalB) {
+                                return animalA.nom.localeCompare(animalB.nom);
+                            },
+                        };
+                    lignesAnimauxBourse.each(function (index) {
+                        var cellulesAnimal = this.cells,
+                            prixBase = parseInt(cellulesAnimal[1].textContent),
+                            prixActuel = parseInt(cellulesAnimal[2].textContent),
+                            sens = prixActuel > prixBase ? "hausse" : prixActuel < prixBase ? "baisse" : "stable";
+                        $(this).data("bourse", {
+                            ordre: index,
+                            nom: sansAccents($.trim($(cellulesAnimal[0]).find("b").text())),
+                            prix: prixActuel,
+                            variation: (prixActuel - prixBase) / prixBase,
+                            sens: sens,
+                            manquant: $(this).hasClass("mq"),
+                        });
+                        $(cellulesAnimal[3]).append(
+                            '<span class="variation_bourse ' +
+                            sens +
+                            '">' +
+                            ("hausse" == sens ? "+" : "") +
+                            Math.round((100 * (prixActuel - prixBase)) / prixBase) +
+                            " %</span>",
+                        );
+                    });
+                    $(".title_site2:eq(1)").before(
+                        '<div id="filtres_bourse">' +
+                        creerChoixBourse("possession", "Animaux", {
+                            tous: "Tous",
+                            manquant: "Manquants",
+                            possede: "Possédés",
+                        }) +
+                        creerChoixBourse("variation", "Prix", {
+                            tous: "Tous",
+                            hausse: "En hausse",
+                            baisse: "En baisse",
+                            stable: "Stables",
+                        }) +
+                        creerChoixBourse("tri", "Trier", {
+                            jeu: "Ordre du jeu",
+                            hausse: "Plus fortes hausses",
+                            baisse: "Plus fortes baisses",
+                            prix: "Prix actuel",
+                            nom: "Nom",
+                        }) +
+                        '<div class="groupe_bourse"><span class="titre_groupe_bourse">Nom</span><input type="search" id="recherche_nom" placeholder="Rechercher un animal…"></div>' +
+                        '<div id="nb_animaux_bourse"></div></div>',
+                    );
+                    $("#filtres_bourse").on("change", 'input[type="radio"]', filtrerBourse);
+                    $("#recherche_nom").on("input", filtrerBourse);
+                    filtrerBourse();
                     for (
                         lignes = parBalise("tr", tables[2]), indexBoucle = 0, limiteBoucle = lignes.length;
                         indexBoucle < limiteBoucle;
