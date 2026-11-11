@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name			Boite à malices pour monzoo
 // @namespace		https://github.com/mikey-ufc/boite-a-malices-monzoo
-// @version			3.22.0
+// @version			3.23.0
 // @author			Mikey_UFC
 // @description		Script apportant quelques corrections et ajouts pour un plus grand confort de jeu (version Tampermonkey)
 // @match			https://monzoo.net/*
@@ -119,7 +119,7 @@ function exporterDonnees() {
         [
             JSON.stringify({
                 __monzoo_export: 1,
-                version: "3.22.0",
+                version: "3.23.0",
                 donnees: donnees,
             }),
         ],
@@ -1842,7 +1842,8 @@ function afficherRapport() {
         '<p id="legend">Légende des couleurs : <span class="albinos">albinos</span> <span class="bonus">bonus</span> <span class="attraction">attraction</span> <span class="collector">périodique</span> <span class="exploration">exploration</span> <span class="defi">défi</span> </p><hr><div class="listeManquant">' +
         htmlEspecesManquantes +
         "</div>");
-    var htmlMessages = "",
+    var historiqueAchatBonus = JSON.parse(GM_getValue(nomZoo + "_achat_bonus_historique", "[]")),
+        htmlMessages = "",
         regexNettoyage = new RegExp("<a href=[^>]*>|</a>|<img[^>]*>", "gi");
     if (parc.infoscan.hasOwnProperty("messages") && Object.keys(parc.infoscan.messages).length > 0)
         for (var cleMessage in parc.infoscan.messages)
@@ -1936,6 +1937,16 @@ function afficherRapport() {
         )
         .append($("<div>").append(iconesSurpopIndividuelle)),
     htmlMessages && blocRapport.append($("<h3>").html("Messages divers")).append($("<div>").append(htmlMessages)),
+    historiqueAchatBonus.length &&
+    blocRapport.append($("<h3>").html("Achats jusqu'au bonus")).append(
+        $("<div>").html(
+            historiqueAchatBonus
+                .map(function (entree) {
+                    return "<b>" + entree.date + "</b> : " + entree.texte;
+                })
+                .join("<br>"),
+        ),
+    ),
     evenementsNaissances.length > 1 &&
     blocRapport
         .append($("<h3>").html("Evolution des naissances"))
@@ -2301,6 +2312,20 @@ function afficherNotesVersion() {
     if (!$("#information").length) {
         GM_addStyle(".important{font-size:16px;font-weight:bold;color:#ff0000;}.strong{font-weight:bold;}");
         var notesParVersion = {
+                "3.23.0": [
+                    {
+                        class: "",
+                        txt: "Achat jusqu'au bonus : nouvelle case « Revendre les achats ». Après chaque achat, les animaux achetés sont revendus aussitôt : la limite de 50 animaux par espèce n'est plus un frein",
+                    },
+                    {
+                        class: "",
+                        txt: "Achat jusqu'au bonus : sans revente, les achats s'arrêtent avec un message clair avant de dépasser 50 animaux d'une espèce",
+                    },
+                    {
+                        class: "",
+                        txt: "Achat jusqu'au bonus : à l'arrêt, le bandeau donne le bilan (achats faits, animaux revendus, bonus obtenus). Les 10 derniers bilans sont gardés dans le rapport, rubrique « Achats jusqu'au bonus », même après une mise à jour du jeu",
+                    },
+                ],
                 "3.22.0": [
                     {
                         class: "",
@@ -4551,6 +4576,7 @@ function demarrerScanMaj() {
 // d'animaux bonus soit arrivé dans l'enclos. Après chaque achat validé, le jeu revient dans l'enclos :
 // on y compte les animaux bonus (liste « Afficher », ex : « Colibri thalassin - (2M, 2F, 0†, 0♡) »).
 // Étapes : enclos (comptage de départ) -> achat -> confirmation -> enclos (comptage) -> achat...
+// Avec la revente : enclos (comptage) -> vente (vente multiple de l'enclos) -> confirmation de vente -> enclos -> achat...
 function gererAchatJusquauBonus() {
     var cleEtat = nomZoo + "_achat_bonus",
         etat = JSON.parse(GM_getValue(cleEtat, "null")),
@@ -4607,11 +4633,57 @@ function gererAchatJusquauBonus() {
             )
             .appendTo("body");
         $("#achat_bonus_fermer").on("click", function () {
-            (clearTimeout(minuteur), GM_deleteValue(cleEtat), $("#achat_bonus_bandeau").remove());
+            (clearTimeout(minuteur), enCours ? arreter("arrêté à votre demande") : $("#achat_bonus_bandeau").remove());
         });
     }
+    // Animaux bonus arrivés depuis le départ, par espèce et par sexe, d'après le dernier comptage dans l'enclos
+    function bonusObtenusDetail() {
+        var noms = [],
+            detail = etat.detailBonus || {};
+        for (var cle in detail) {
+            var depart = (etat.detailDepart || {})[cle] || { m: 0, f: 0 },
+                males = detail[cle].m - depart.m,
+                femelles = detail[cle].f - depart.f,
+                sexes = [];
+            (males > 0 && sexes.push(males + " mâle" + (males > 1 ? "s" : "")),
+            femelles > 0 && sexes.push(femelles + " femelle" + (femelles > 1 ? "s" : "")),
+            sexes.length && noms.push(especes[cle].singulier + " (" + sexes.join(" et ") + ")"));
+        }
+        return noms;
+    }
+    // Ce qui a réellement été fait : achats, reventes, bonus obtenus
+    function bilan() {
+        var parAchat = [],
+            noms = bonusObtenusDetail();
+        $.each(etat.choix, function (nomChamp, quantite) {
+            var cle = cleEspece(nomChamp.slice(0, -1));
+            parAchat.push(
+                quantite + " " + (especes[cle] ? especes[cle].singulier : cle) + " " + ("1" == nomChamp.slice(-1) ? "mâle" : "femelle"),
+            );
+        });
+        return (
+            etat.achatsFaits +
+            " achat" +
+            (etat.achatsFaits > 1 ? "s" : "") +
+            " de " +
+            parAchat.join(" + ") +
+            (etat.revendre ? ", " + (etat.animauxRevendus || 0) + " animaux revendus" : "") +
+            ", bonus obtenus " +
+            (null === etat.bonusDepart ? "non comptés" : etat.bonusObtenus + "/" + etat.bonusVoulus) +
+            (noms.length ? " : " + noms.join(", ") : "")
+        );
+    }
+    // Arrêt : message + bilan dans le bandeau, le log et l'historique affiché dans le rapport (10 derniers)
     function arreter(message) {
-        (GM_deleteValue(cleEtat), journaliser("Achat jusqu'au bonus : " + message.replace(/<[^>]+>/g, "")), bandeau(message, !1));
+        var texte =
+                "Achat jusqu'au bonus (" + libelleEnclos(etat.t + "_" + etat.v) + ") : " + message + ". " + bilan(),
+            cleHistorique = nomZoo + "_achat_bonus_historique",
+            historique = JSON.parse(GM_getValue(cleHistorique, "[]"));
+        historique.unshift({ date: new Date().toLocaleString("fr-FR"), texte: texte });
+        (GM_setValue(cleHistorique, JSON.stringify(historique.slice(0, 10))),
+            GM_deleteValue(cleEtat),
+            journaliser(texte.replace(/<[^>]+>/g, "")),
+            bandeau(texte, !1));
     }
     function avancement() {
         return (
@@ -4624,6 +4696,50 @@ function gererAchatJusquauBonus() {
     }
     function plusTard(action) {
         minuteur = setTimeout(action, 800);
+    }
+    // Animaux des espèces achetées sur la page enclos (avant sa réorganisation) : [{ id, cle, sexe, caseVente }]
+    // sexe : "1" mâle, "2" femelle, comme le suffixe des champs choix[...] de la page d'achat
+    function animauxAchetesPresents() {
+        var liste = [];
+        // La case de vente (name vente_group[], value = numéro de l'animal) est dans une table imbriquée :
+        // on remonte jusqu'à la cellule qui contient l'image de l'animal
+        $('form input:checkbox[name="vente_group[]"]').each(function () {
+            var cellule = $(this)
+                    .parents("td")
+                    .filter(function () {
+                        return $(this).find('img[src*="images/animaux/"]').length;
+                    })
+                    .first(),
+                images = cellule.find("img"),
+                cle;
+            images.length > 1 &&
+            /images\/animaux\//.test(images[0].src) &&
+            ((cle = cleEspece(nomAnimalDepuisImage(images[0].src))),
+            -1 != etat.especesAchetees.indexOf(cle) &&
+            liste.push({
+                id: this.name + "=" + this.value + "|" + (cellule.find("a").attr("href") || ""),
+                cle: cle,
+                sexe: /female/.test(images[1].src) ? "2" : "1",
+                caseVente: this,
+            }));
+        });
+        return liste;
+    }
+    // Nombre d'animaux de l'espèce dans tout le zoo : enclos courant lu sur la page, les autres d'après le scan
+    function totalZoo(cle) {
+        var total = 0,
+            refCourante = typeEnclos + "_" + numeroEnclos;
+        $("select option").each(function () {
+            var lu = /^(.+?) - \((\d+)M, (\d+)F/.exec($(this).text());
+            lu && cleEspece(lu[1]) == cle && (total += parseInt(lu[2]) + parseInt(lu[3]));
+        });
+        if (parc && parc.encls)
+            for (var refEnclos in parc.encls)
+                if (refEnclos != refCourante)
+                    for (var nom in parc.encls[refEnclos].animaux)
+                        cleEspece(nom) == cle &&
+                        (total += parc.encls[refEnclos].animaux[nom].male + parc.encls[refEnclos].animaux[nom].femelle);
+        return total;
     }
 
     if (!etat) {
@@ -4651,6 +4767,10 @@ function gererAchatJusquauBonus() {
             ' <label>Achats max : <input type="number" id="achat_bonus_max" min="1" max="999" style="width:55px" value="' +
             reglages.achatsMax +
             '"></label>' +
+            ' <label title="Après chaque achat, les animaux achetés sont revendus : on n\'atteint jamais la limite de 50 animaux par espèce">' +
+            '<input type="checkbox" id="achat_bonus_revendre"' +
+            (reglages.revendre ? " checked" : "") +
+            "> Revendre les achats</label>" +
             (especesBonus.length > 1
                 ? '<div id="achat_bonus_visees" style="margin-top:6px">Bonus visés : ' +
                 especesBonus
@@ -4674,7 +4794,8 @@ function gererAchatJusquauBonus() {
             var choix = {},
                 especesAchetees = [],
                 bonusVoulus = parseInt($("#achat_bonus_voulus").val()),
-                achatsMax = parseInt($("#achat_bonus_max").val());
+                achatsMax = parseInt($("#achat_bonus_max").val()),
+                revendre = $("#achat_bonus_revendre").prop("checked");
             $('select[name^="choix["]').each(function () {
                 // Nom du champ : choix[vautour des marais1], 1 = mâle, 2 = femelle
                 var nomChamp = this.name.slice(6, -1),
@@ -4693,7 +4814,7 @@ function gererAchatJusquauBonus() {
                     .get()
                 : null;
             if (especesVisees && !especesVisees.length) return void alert("Cochez au moins un animal bonus visé");
-            ((reglages.bonusVoulus = bonusVoulus), (reglages.achatsMax = achatsMax));
+            ((reglages.bonusVoulus = bonusVoulus), (reglages.achatsMax = achatsMax), (reglages.revendre = revendre));
             especesVisees && ((reglages.visees = reglages.visees || {}), (reglages.visees[refEnclos] = especesVisees));
             GM_setValue("achat_bonus_reglages", JSON.stringify(reglages));
             GM_setValue(
@@ -4705,6 +4826,10 @@ function gererAchatJusquauBonus() {
                     choix: choix,
                     especesAchetees: especesAchetees,
                     especesVisees: especesVisees,
+                    revendre: revendre,
+                    connus: null,
+                    ventesFaites: 0,
+                    animauxRevendus: 0,
                     bonusVoulus: bonusVoulus,
                     achatsMax: achatsMax,
                     achatsFaits: 0,
@@ -4721,44 +4846,93 @@ function gererAchatJusquauBonus() {
 
     if (pageEnclos) {
         if (typeEnclos != etat.t || numeroEnclos != etat.v) return void arreter("arrêté, vous avez changé d'enclos");
-        var bonus = compterBonus();
-        if (null === etat.bonusDepart) ((etat.bonusDepart = bonus.total), (etat.detailDepart = bonus.detail));
-        else if (((etat.bonusObtenus = bonus.total - etat.bonusDepart), etat.bonusObtenus >= etat.bonusVoulus)) {
-            // Détail par espèce et par sexe de ce qui est arrivé depuis le départ
-            var noms = [];
-            for (var cle in bonus.detail) {
-                var depart = etat.detailDepart[cle] || { m: 0, f: 0 },
-                    males = bonus.detail[cle].m - depart.m,
-                    femelles = bonus.detail[cle].f - depart.f,
-                    sexes = [];
-                (males > 0 && sexes.push(males + " mâle" + (males > 1 ? "s" : "")),
-                femelles > 0 && sexes.push(femelles + " femelle" + (femelles > 1 ? "s" : "")),
-                sexes.length && noms.push(especes[cle].singulier + " (" + sexes.join(" et ") + ")"));
+        var bonus = compterBonus(),
+            messageFin = null,
+            aRevendre = [];
+        // Revente : au départ on note les animaux déjà là des espèces achetées ; ensuite, les nouveaux sont les achats
+        if (etat.revendre) {
+            var presents = animauxAchetesPresents(),
+                ids = presents.map(function (animal) {
+                    return animal.id;
+                });
+            if (
+                ids.some(function (id, index) {
+                    return ids.indexOf(id) != index;
+                })
+            )
+                return void arreter("arrêté, impossible de distinguer les animaux de l'enclos : rien n'a été revendu");
+            if (null === etat.connus) etat.connus = ids;
+            else {
+                aRevendre = presents.filter(function (animal) {
+                    return -1 == etat.connus.indexOf(animal.id);
+                });
+                if ("venteRetour" == etat.etape && aRevendre.length)
+                    return void arreter("arrêté, la revente des animaux achetés n'a pas été faite");
+                // Par sécurité, on ne vend que si les nouveaux correspondent exactement à l'achat (espèce et sexe)
+                if ("retour" == etat.etape) {
+                    var attendus = {},
+                        trouves = {};
+                    $.each(etat.choix, function (nomChamp, quantite) {
+                        var cle = cleEspece(nomChamp.slice(0, -1)) + "|" + nomChamp.slice(-1);
+                        attendus[cle] = (attendus[cle] || 0) + parseInt(quantite);
+                    });
+                    aRevendre.forEach(function (animal) {
+                        var cle = animal.cle + "|" + animal.sexe;
+                        trouves[cle] = (trouves[cle] || 0) + 1;
+                    });
+                    var identiques =
+                        Object.keys(attendus).length == Object.keys(trouves).length &&
+                        Object.keys(attendus).every(function (cle) {
+                            return attendus[cle] == trouves[cle];
+                        });
+                    if (!identiques)
+                        return void arreter(
+                            "arrêté, les animaux achetés n'ont pas été reconnus dans l'enclos : rien n'a été revendu, vérifiez l'enclos",
+                        );
+                }
             }
-            return void arreter(
-                etat.bonusObtenus +
-                " animal" +
-                (etat.bonusObtenus > 1 ? "aux" : "") +
-                " bonus obtenu" +
-                (etat.bonusObtenus > 1 ? "s" : "") +
-                " en " +
-                etat.achatsFaits +
-                " achat" +
-                (etat.achatsFaits > 1 ? "s" : "") +
-                " : " +
-                noms.join(", "),
-            );
         }
-        if (etat.achatsFaits >= etat.achatsMax)
+        etat.detailBonus = bonus.detail;
+        if (null === etat.bonusDepart) ((etat.bonusDepart = bonus.total), (etat.detailDepart = bonus.detail));
+        else
+            (etat.bonusObtenus = bonus.total - etat.bonusDepart) >= etat.bonusVoulus
+                ? (messageFin = "objectif atteint")
+                : etat.achatsFaits >= etat.achatsMax && (messageFin = "arrêté, nombre d'achats maximum atteint");
+        if (aRevendre.length) {
+            // Vente multiple du jeu : on coche les animaux achetés puis on envoie le formulaire de l'enclos
+            aRevendre.forEach(function (animal) {
+                animal.caseVente.checked = !0;
+            });
+            ((etat.etape = "vente"),
+                (etat.messageFin = messageFin),
+                (etat.aRevendre = aRevendre.length),
+                GM_setValue(cleEtat, JSON.stringify(etat)));
+            bandeau(avancement() + ", revente des " + aRevendre.length + " animaux achetés", !0);
+            return void plusTard(function () {
+                var boutonVente = $('input[name="button"]');
+                boutonVente.length ? boutonVente.click() : arreter("arrêté, bouton de vente introuvable dans l'enclos");
+            });
+        }
+        "venteRetour" == etat.etape && etat.messageFin && (messageFin = etat.messageFin);
+        if (null !== messageFin) return void arreter(messageFin);
+        // Le jeu refuse un achat qui ferait dépasser 50 animaux d'une même espèce dans le zoo
+        var quantites = {},
+            tropPlein = [];
+        $.each(etat.choix, function (nomChamp, quantite) {
+            var cle = cleEspece(nomChamp.slice(0, -1));
+            quantites[cle] = (quantites[cle] || 0) + parseInt(quantite);
+        });
+        for (var cleAchat in quantites) {
+            var total = totalZoo(cleAchat);
+            total + quantites[cleAchat] > 50 &&
+            tropPlein.push((especes[cleAchat] ? especes[cleAchat].singulier : cleAchat) + " : " + total + " dans le zoo");
+        }
+        if (tropPlein.length)
             return void arreter(
-                "arrêté après " +
-                etat.achatsFaits +
-                " achats (maximum atteint), " +
-                etat.bonusObtenus +
-                " bonus obtenu" +
-                (etat.bonusObtenus > 1 ? "s" : "") +
-                " sur " +
-                etat.bonusVoulus,
+                "arrêté, l'achat suivant dépasserait la limite de 50 animaux par espèce (" +
+                tropPlein.join(", ") +
+                ")" +
+                (etat.revendre ? "" : ", cochez « Revendre les achats » pour continuer"),
             );
         ((etat.etape = "achat"), GM_setValue(cleEtat, JSON.stringify(etat)), bandeau(avancement(), !0));
         plusTard(function () {
@@ -4783,6 +4957,23 @@ function gererAchatJusquauBonus() {
         (etat.achatsFaits++, (etat.etape = "retour"), GM_setValue(cleEtat, JSON.stringify(etat)), bandeau(avancement(), !0));
         plusTard(function () {
             boutonValider.click();
+        });
+    } else if ("vente_multiple" == pageCourante && "vente" == etat.etape) {
+        var boutonConfirmer = $('input[name="vente"]');
+        if (!boutonConfirmer.length) return void arreter("arrêté, le jeu n'a pas proposé de confirmer la vente");
+        (etat.ventesFaites++,
+            (etat.animauxRevendus = (etat.animauxRevendus || 0) + (etat.aRevendre || 0)),
+            (etat.etape = "venteRetour"),
+            GM_setValue(cleEtat, JSON.stringify(etat)));
+        bandeau(avancement() + ", revente en cours", !0);
+        plusTard(function () {
+            boutonConfirmer.click();
+        });
+    } else if ("venteRetour" == etat.etape) {
+        // Après la vente, le jeu n'affiche pas forcément l'enclos : on y retourne
+        bandeau(avancement(), !0);
+        plusTard(function () {
+            window.location.href = urlBase + "enclosgestion1.php?t=" + etat.t + "&v=" + etat.v;
         });
     } else arreter("arrêté, vous avez quitté les pages d'achat");
 }
@@ -4923,6 +5114,7 @@ function supprimerDonneesZoo(nomZooCible) {
         GM_deleteValue(nomZooCible + "_ev_performances"),
         GM_deleteValue(nomZooCible + "_info_parc"),
         GM_deleteValue(nomZooCible + "_log"),
+        GM_deleteValue(nomZooCible + "_achat_bonus_historique"),
     -1 != listeZoos.indexOf(nomZooCible) && listeZoos.splice(listeZoos.indexOf(nomZooCible), 1),
         GM_setValue("liste_zoos", JSON.stringify(listeZoos)));
 }
@@ -5186,7 +5378,7 @@ var pageCourante,
     elementsTemp,
     valeurTemp,
     urlBase = window.location.href.substring(0, window.location.href.lastIndexOf("/") + 1),
-    versionScript = "3.22.0",
+    versionScript = "3.23.0",
     dateJeu = GM_getValue("aujourd_hui", !1),
     heureJeu = GM_getValue("heure", !1),
     listeZoos = JSON.parse(GM_getValue("liste_zoos", "[]")),
