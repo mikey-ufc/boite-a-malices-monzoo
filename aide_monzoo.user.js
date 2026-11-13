@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name			Boite à malices pour monzoo
 // @namespace		https://github.com/mikey-ufc/boite-a-malices-monzoo
-// @version			3.23.0
+// @version			3.23.1
 // @author			Mikey_UFC
 // @description		Script apportant quelques corrections et ajouts pour un plus grand confort de jeu (version Tampermonkey)
 // @match			https://monzoo.net/*
@@ -119,7 +119,7 @@ function exporterDonnees() {
         [
             JSON.stringify({
                 __monzoo_export: 1,
-                version: "3.23.0",
+                version: "3.23.1",
                 donnees: donnees,
             }),
         ],
@@ -2312,6 +2312,12 @@ function afficherNotesVersion() {
     if (!$("#information").length) {
         GM_addStyle(".important{font-size:16px;font-weight:bold;color:#ff0000;}.strong{font-weight:bold;}");
         var notesParVersion = {
+                "3.23.1": [
+                    {
+                        class: "",
+                        txt: "Page d'achat : un clic sur un animal du tableau de l'enclos amène directement à lui dans la liste, ou prévient s'il n'est pas disponible à l'achat",
+                    },
+                ],
                 "3.23.0": [
                     {
                         class: "",
@@ -4282,7 +4288,8 @@ function afficherTableauPopulation(animauxEnclos, modeScan) {
         $("th.titre, th.male, th.femelle, td.titre, td.male, td.femelle", "#population").on(
             "click",
             filtrerParSelection,
-        )),
+        ),
+        pageAchat && $("td.titre, td.male, td.femelle", "#population").on("click", cliquerEspeceAchat)),
         $(':checkbox[surpopulation="1"]').on("click", gererCaseSurpopulation));
 }
 function filtrerParSelection(evenement) {
@@ -4979,16 +4986,26 @@ function gererAchatJusquauBonus() {
 }
 // Page d'achat : va à l'espèce sélectionnée dans le tableau de l'enclos (adresse en #bam_animal=<espèce>),
 // ou prévient si elle n'est pas à vendre. tablesEspeces : une table par espèce proposée.
+var tablesEspecesAchat = $();
 function allerAAnimalChoisi(tablesEspeces) {
+    tablesEspecesAchat = tablesEspeces;
     var lu = /#bam_animal=([^&]+)/.exec(window.location.hash);
     if (!lu) return;
-    var cle = decodeURIComponent(lu[1]),
-        nomAffiche = especes[cle] ? especes[cle].singulier : cle,
-        tableEspece = tablesEspeces.filter(function () {
-            return nomAnimalDepuisImage($(this).find("img:first").attr("src") || "") == cle;
-        }).first();
     // On retire la marque de l'adresse : un rechargement (ou l'achat jusqu'au bonus) ne la rejoue pas
     history.replaceState(null, "", window.location.pathname + window.location.search);
+    allerAEspeceAchat(decodeURIComponent(lu[1]));
+}
+// Page d'achat : clic sur une espèce du tableau « Animaux de l'enclos »
+function cliquerEspeceAchat() {
+    var anim = $(this).parent().attr("anim");
+    anim && "tous" != anim && allerAEspeceAchat(anim.replace(/_/g, " "));
+}
+function allerAEspeceAchat(cle) {
+    var nomAffiche = especes[cle] ? especes[cle].singulier : cle,
+        tableEspece = tablesEspecesAchat.filter(function () {
+            return nomAnimalDepuisImage($(this).find("img:first").attr("src") || "") == cle;
+        }).first();
+    tablesEspecesAchat.css({ outline: "", "outline-offset": "" });
     tableEspece.length &&
     (tableEspece.css({ outline: "3px solid #D19260", "outline-offset": "2px" }), tableEspece[0].scrollIntoView({ block: "center" }));
     if (tableEspece.find('select[name^="choix["]').length) return;
@@ -5378,7 +5395,7 @@ var pageCourante,
     elementsTemp,
     valeurTemp,
     urlBase = window.location.href.substring(0, window.location.href.lastIndexOf("/") + 1),
-    versionScript = "3.23.0",
+    versionScript = "3.23.1",
     dateJeu = GM_getValue("aujourd_hui", !1),
     heureJeu = GM_getValue("heure", !1),
     listeZoos = JSON.parse(GM_getValue("liste_zoos", "[]")),
