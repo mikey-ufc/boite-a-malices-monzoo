@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name			Boite à malices pour monzoo
 // @namespace		https://github.com/mikey-ufc/boite-a-malices-monzoo
-// @version			3.23.1
+// @version			3.24.0
 // @author			Mikey_UFC
 // @description		Script apportant quelques corrections et ajouts pour un plus grand confort de jeu (version Tampermonkey)
 // @match			https://monzoo.net/*
@@ -119,7 +119,7 @@ function exporterDonnees() {
         [
             JSON.stringify({
                 __monzoo_export: 1,
-                version: "3.23.1",
+                version: "3.24.0",
                 donnees: donnees,
             }),
         ],
@@ -2312,6 +2312,12 @@ function afficherNotesVersion() {
     if (!$("#information").length) {
         GM_addStyle(".important{font-size:16px;font-weight:bold;color:#ff0000;}.strong{font-weight:bold;}");
         var notesParVersion = {
+                "3.24.0": [
+                    {
+                        class: "",
+                        txt: "Page d'achat : boutons « − » et « + » autour du menu de chaque mâle et de chaque femelle pour choisir les quantités en un clic, sans dérouler les menus. Dans le tableau des animaux de l'enclos, les quantités choisies s'affichent en vert à côté des effectifs, et un clic sur le nombre de mâles ou de femelles en ajoute un",
+                    },
+                ],
                 "3.23.1": [
                     {
                         class: "",
@@ -4984,6 +4990,93 @@ function gererAchatJusquauBonus() {
         });
     } else arreter("arrêté, vous avez quitté les pages d'achat");
 }
+// Page d'achat : boutons « − » et « + » de part et d'autre du menu de quantité de chaque animal (mâle et femelle
+// séparément). On ne dépasse ni la plus grande quantité du menu, ni le stock, commun aux deux sexes.
+// Le « change » met à jour le total (suivreTotalAchat).
+function ajouterBoutonsQuantite(tables) {
+    GM_addStyle(
+        ".bam_qte{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}" +
+        ".bam_qte button{width:26px;height:26px;padding:0;border:1px solid #D19260;border-radius:50%;background:#F7E3C0;" +
+        "color:#6b3e1c;font:bold 16px/1 sans-serif;cursor:pointer}" +
+        ".bam_qte button:hover{background:#eac893}.bam_qte button:disabled{opacity:.35;cursor:default}" +
+        "#population td.male,#population td.femelle{max-width:none;white-space:nowrap}" +
+        "#population td span.bam_achat{color:#1a7f1a;font-size:11px;font-weight:bold}",
+    );
+    var menusParEspece = {};
+    function quantite(menu) {
+        return parseInt(menu.value, 10) || 0;
+    }
+    function quantiteMax(menu) {
+        return Math.max.apply(
+            null,
+            $(menu)
+                .find("option")
+                .map(function () {
+                    return parseInt(this.value, 10) || 0;
+                })
+                .get(),
+        );
+    }
+    // Le mâle (choix[nom1]) et la femelle (choix[nom2]) sont chacun dans leur propre table : on les associe par le nom
+    tables.find('select[name^="choix["][name$="1]"]').each(function () {
+        var menus = [this, $('select[name="' + this.name.slice(0, -2) + '2]"]')[0]].filter(Boolean),
+            // Stock commun aux deux sexes, affiché dans chacune des tables
+            lu = /stocks?\s*:\s*(\d+)/i.exec($(this).closest("table").text()),
+            stock = lu ? parseInt(lu[1], 10) : Infinity;
+        menusParEspece[nomAnimalDepuisImage($(this).closest("table").find("img:first").attr("src") || "")] = menus;
+        function majBoutons() {
+            var places = stock - menus.reduce(function (somme, menu) {
+                return somme + quantite(menu);
+            }, 0);
+            $.each(menus, function (indice, menu) {
+                var conteneur = $(menu).parent();
+                conteneur.children(".bam_moins").prop("disabled", !quantite(menu));
+                conteneur.children(".bam_plus").prop("disabled", places <= 0 || quantite(menu) >= quantiteMax(menu));
+            });
+        }
+        $.each(menus, function (indice, menu) {
+            $(menu).wrap('<span class="bam_qte">');
+            $('<button type="button" class="bam_moins" title="Un de moins">−</button>')
+                .insertBefore(menu)
+                .on("click", function () {
+                    quantite(menu) > 0 && $(menu).val(String(quantite(menu) - 1)).trigger("change");
+                });
+            $('<button type="button" class="bam_plus" title="Un de plus">+</button>')
+                .insertAfter(menu)
+                .on("click", function () {
+                    $(menu).val(String(quantite(menu) + 1)).trigger("change");
+                });
+            $(menu).on("change", majBoutons).on("change", majTableau);
+        });
+        majBoutons();
+    });
+    // Tableau « Animaux de l'enclos » : quantités choisies affichées en vert à côté des effectifs (3 +2),
+    // et un clic sur le nombre de mâles ou de femelles en ajoute un (comme le « + » du menu)
+    function menusLigne(ligne) {
+        return menusParEspece[(ligne.attr("anim") || "").replace(/_/g, " ")] || [];
+    }
+    function majTableau() {
+        $("#population tr[anim]").each(function () {
+            var menus = menusLigne($(this));
+            $(this)
+                .find("td.male, td.femelle")
+                .each(function (indice) {
+                    $(this).children(".bam_achat").remove();
+                    menus[indice] && quantite(menus[indice]) && $(this).append(' <span class="bam_achat">+' + quantite(menus[indice]) + "</span>");
+                });
+        });
+    }
+    $("#population tr[anim]").each(function () {
+        menusLigne($(this)).length &&
+        ($(this).find("td.male").attr("title", "Clic : un mâle de plus à acheter"),
+            $(this).find("td.femelle").attr("title", "Clic : une femelle de plus à acheter"));
+    });
+    $("#population").on("click", "td.male, td.femelle", function () {
+        var menu = menusLigne($(this).parent())[$(this).hasClass("male") ? 0 : 1];
+        menu && $(menu).parent().children(".bam_plus:not(:disabled)").trigger("click");
+    });
+    majTableau();
+}
 // Page d'achat : va à l'espèce sélectionnée dans le tableau de l'enclos (adresse en #bam_animal=<espèce>),
 // ou prévient si elle n'est pas à vendre. tablesEspeces : une table par espèce proposée.
 var tablesEspecesAchat = $();
@@ -5395,7 +5488,7 @@ var pageCourante,
     elementsTemp,
     valeurTemp,
     urlBase = window.location.href.substring(0, window.location.href.lastIndexOf("/") + 1),
-    versionScript = "3.23.1",
+    versionScript = "3.24.0",
     dateJeu = GM_getValue("aujourd_hui", !1),
     heureJeu = GM_getValue("heure", !1),
     listeZoos = JSON.parse(GM_getValue("liste_zoos", "[]")),
@@ -6511,7 +6604,7 @@ if (
                             ? ajouterLiensNavigation(idEnclos + "_" + parametreUrl(window.location.href, "v"), !0)
                             : afficherTableauPopulation(),
                         afficherStocks(),
-                    scanMajEnCours || enclosNonConstruit || (allerAAnimalChoisi(tables), suivreTotalAchat()));
+                    scanMajEnCours || enclosNonConstruit || (ajouterBoutonsQuantite(tables), allerAAnimalChoisi(tables), suivreTotalAchat()));
                 }
                 break;
             case "vente":
