@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name			Boite à malices pour monzoo
 // @namespace		https://github.com/mikey-ufc/boite-a-malices-monzoo
-// @version			3.24.0
+// @version			3.24.1
 // @author			Mikey_UFC
 // @description		Script apportant quelques corrections et ajouts pour un plus grand confort de jeu (version Tampermonkey)
 // @match			https://monzoo.net/*
@@ -119,7 +119,7 @@ function exporterDonnees() {
         [
             JSON.stringify({
                 __monzoo_export: 1,
-                version: "3.24.0",
+                version: "3.24.1",
                 donnees: donnees,
             }),
         ],
@@ -2312,6 +2312,12 @@ function afficherNotesVersion() {
     if (!$("#information").length) {
         GM_addStyle(".important{font-size:16px;font-weight:bold;color:#ff0000;}.strong{font-weight:bold;}");
         var notesParVersion = {
+                "3.24.1": [
+                    {
+                        class: "",
+                        txt: "Ajout du coq de roche (volière, gabarit 1, animal à stock)",
+                    },
+                ],
                 "3.24.0": [
                     {
                         class: "",
@@ -5488,7 +5494,7 @@ var pageCourante,
     elementsTemp,
     valeurTemp,
     urlBase = window.location.href.substring(0, window.location.href.lastIndexOf("/") + 1),
-    versionScript = "3.24.0",
+    versionScript = "3.24.1",
     dateJeu = GM_getValue("aujourd_hui", !1),
     heureJeu = GM_getValue("heure", !1),
     listeZoos = JSON.parse(GM_getValue("liste_zoos", "[]")),
@@ -6117,6 +6123,7 @@ for (
     especes["mammouth laineux"] = new Espece("mammouth laineux", "mammouths laineux", 650000, 4, 3),
     especes["renard melanique"] = new Espece("renard mélanique", "renards mélaniques", 100000, 2, 3),
     especes["huppe fasciee"] = new Espece("huppe fasciée", "huppes fasciées", 55000, 0, 5),
+    especes["coq de roche"] = new Espece("coq de roche", "coqs de roche", 215000, 1, 5, 1),
     especes["mante orchidee"] = new Espece("mante orchidée", "mantes orchidées", 68000, 1, 9),
     especes["ombonie epineuse"] = new Espece("ombonie épineuse", "ombonies épineuses", 145000, 1, 9, 0, "1 stock si 4 naissances d'insectes"),
     especes["poisson perroquet"] = new Espece("poisson perroquet", "poissons perroquets", 200000, 2, 6),
